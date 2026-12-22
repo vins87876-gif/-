@@ -6,41 +6,6 @@ on:
 permissions:
   contents: read
 jobs:
-  bundles:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: elouannd/SillyTavern-foriOS
-          ref: 97ba01f56a454c6a1c8a06c5017f22abef329d04
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Prepare web and Node bundles
-        run: |
-          set -euo pipefail
-          mkdir -p plugins
-          npm install --no-audit --no-fund
-          cd ios-app
-          npm pkg delete scripts.prepare
-          npm install --no-audit --no-fund --save-exact @capacitor/cli@8.3.0 @capacitor/core@8.3.0 @capacitor/ios@8.3.0 @choreruiz/capacitor-node-js@1.0.2
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("scripts/prepare-ios.sh")
-          p.write_text(p.read_text().replace("sed -i ''", "sed -i").replace("npx cap sync ios 2>&1", 'mkdir -p "$XCODE_PUBLIC"'))
-          PY
-          bash scripts/prepare-ios.sh
-          test -s ios/App/App/public/lib.js
-          test -s ios/App/App/public/nodejs-project/server-bundle.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SillyTavern-Web-Node
-          path: |
-            ios-app/ios/App/App/public/lib.js
-            ios-app/ios/App/App/public/nodejs-project/server-bundle.mjs
-          retention-days: 7
   iphone:
     runs-on: macos-26-intel
     timeout-minutes: 30
@@ -80,13 +45,14 @@ jobs:
           app=Payload/App.app
           plutil -lint "$app/Info.plist"
           exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
-          lipo -verify_arch arm64 "$app/$exe"
+          lipo "$app/$exe" -verify_arch arm64
           for file in index.html lib.js nodejs-project/server-ios.js nodejs-project/server-bundle.mjs st-defaults/default/config.yaml; do
+            echo "Checking $file"
             test -s "$app/public/$file"
           done
           /usr/bin/zip -qry SillyTavern-unsigned.ipa Payload
           unzip -tq SillyTavern-unsigned.ipa
-          shasum -a 256 SillyTavern-unsigned.ipa > SHA256.txt
+          shasum -a 256 SillyTavern-unsigned.ipa | tee SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
           name: SillyTavern-iOS
