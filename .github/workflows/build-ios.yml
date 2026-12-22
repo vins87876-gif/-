@@ -1,0 +1,57 @@
+name: Build unsigned SillyTavern IPA
+on:
+  push:
+    branches: [sillytavern-ios-build]
+    paths: ['.github/workflows/build-ios.yml']
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: elouannd/SillyTavern-foriOS
+          ref: 97ba01f56a454c6a1c8a06c5017f22abef329d04
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare web and Node bundles
+        run: |
+          set -euo pipefail
+          mkdir -p plugins
+          npm install --no-audit --no-fund
+          cd ios-app
+          npm pkg delete scripts.prepare
+          npm install --no-audit --no-fund --save-exact @capacitor/cli@8.3.0 @capacitor/core@8.3.0 @capacitor/ios@8.3.0 @choreruiz/capacitor-node-js@1.0.2
+          bash scripts/prepare-ios.sh
+          test -s ios/App/App/public/lib.js
+          test -s ios/App/App/public/nodejs-project/server-bundle.mjs
+      - name: Build and verify device package
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -project ios-app/ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          cd "$RUNNER_TEMP"
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          app=Payload/App.app
+          plutil -lint "$app/Info.plist"
+          exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
+          lipo -verify_arch arm64 "$app/$exe"
+          for file in index.html lib.js nodejs-project/server-ios.js nodejs-project/server-bundle.mjs st-defaults/default/config.yaml; do
+            test -s "$app/public/$file"
+          done
+          /usr/bin/zip -qry SillyTavern-unsigned.ipa Payload
+          unzip -tq SillyTavern-unsigned.ipa
+          shasum -a 256 SillyTavern-unsigned.ipa > SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SillyTavern-iOS
+          path: |
+            ${{ runner.temp }}/SillyTavern-unsigned.ipa
+            ${{ runner.temp }}/SHA256.txt
+          if-no-files-found: error
+          retention-days: 7
